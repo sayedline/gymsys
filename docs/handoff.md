@@ -2,6 +2,70 @@
 
 Newest entries first. Do not delete or rewrite earlier entries.
 
+## 2026-12-10: Docker Compose for PostgreSQL and Redis (`feat/docker-compose`)
+
+**Status:** Complete
+
+### Feature / Task Summary
+Added `docker-compose.yml` with PostgreSQL and Redis for local development, an `.env.example` template, and an init script that creates a separate test database.
+
+Context: the earlier work was committed as `cc2523c` and pushed to `origin/main` and `origin/feat/engineering-standards`. This task branched from `main`.
+
+### Implementation Details
+- **postgres:** `postgres:18-alpine`, the same major version as CI. Healthcheck is `pg_isready`. The named volume `postgres-data` is mounted at `/var/lib/postgresql`, the parent directory, because Postgres 18 images keep data in `/var/lib/postgresql/18/docker` (verified). Mounting the old `/var/lib/postgresql/data` path is wrong for 18+.
+- **Test database:** `docker/postgres/init/01-create-test-database.sql` creates `gymsys_test` (the name CI uses) on first initialisation only.
+- **redis:** `redis:8-alpine`, the same major version as CI. Password set with `--requirepass`; AOF persistence on (`--appendonly yes`) in the `redis-data` volume. `REDISCLI_AUTH` lets the healthcheck and `docker compose exec redis redis-cli` authenticate.
+- **Ports:** both bound to `127.0.0.1` only. The host ports can be changed with `POSTGRES_PORT` and `REDIS_PORT`.
+- **Required passwords:** `POSTGRES_PASSWORD` and `REDIS_PASSWORD` use `${VAR:?}`, so Compose refuses to start without them instead of falling back to a default password.
+- **`.gitignore`:** added `!.env.example`, because the existing `.env*` rule would otherwise ignore the template. Real `.env` files are still ignored (verified with `git check-ignore`).
+
+### Files and Modules Changed
+- `docker-compose.yml` (new)
+- `docker/postgres/init/01-create-test-database.sql` (new)
+- `.env.example` (new)
+- `.gitignore`: one exception line added
+
+### Database Changes / Migrations
+No schema changes. Two databases now exist after the first `up`: `gymsys` (development) and `gymsys_test` (tests). Init scripts run **only when the volume is empty**. To re-run them, or to change `POSTGRES_USER` or `POSTGRES_PASSWORD` after the first start, run `docker compose down -v` (this **deletes local data**).
+
+### API / Server Actions Changes
+None.
+
+### Authorization and Security Considerations
+- Database and Redis ports are not exposed beyond localhost.
+- Redis requires a password. Without one, the server answers `NOAUTH Authentication required` (verified).
+- Postgres rejects a wrong password on network connections (verified from a second container). Loopback connections *inside* the container are trusted by the official image. That is expected and is not reachable from the host.
+- Limitation: the Redis password appears in the container command line (`docker inspect`, `ps` inside the container). This is acceptable for local development only. Production should use Docker secrets or a managed service with ACLs and TLS.
+- `.env.example` contains only `change-me` placeholders.
+
+### Manual Test Checklist
+- [x] `docker compose config -q` with the variables set: valid.
+- [x] Without `.env`: Compose fails with `required variable REDIS_PASSWORD is missing a value: Set REDIS_PASSWORD in .env`.
+- [x] `up -d --wait` (throwaway project, ports 55432/56379): both services healthy and bound to `127.0.0.1`.
+- [x] Databases `gymsys` and `gymsys_test` exist; server version 18.7; data directory `/var/lib/postgresql/18/docker`.
+- [x] Redis: `PING` without a password gives `NOAUTH`; with the password gives `PONG`; `appendonly` is `yes`.
+- [x] Postgres over the network: wrong password rejected, correct password connects to `gymsys_test`.
+- [x] Throwaway containers, volumes, network and temporary env file removed afterwards.
+- [ ] `cp .env.example .env`, set real passwords (and update them inside `DATABASE_URL` and `REDIS_URL`), then `docker compose up -d --wait`. Both services report healthy.
+- [ ] Connect from the host with a GUI or CLI client using `DATABASE_URL`.
+- [ ] `docker compose restart`. Data and Redis keys survive.
+- [ ] `docker compose down` then `up`. Data survives. `down -v` wipes it and re-runs the init script.
+- [ ] From another machine on the LAN, ports 5432 and 6379 should be unreachable.
+
+### Regression Test Recommendations
+- CI service containers in `.github/workflows/ci.yml` must stay on the same major versions as this file (Postgres 18, Redis 8). Update both together.
+- Once Drizzle and a Redis client are added, add integration tests that connect using `DATABASE_URL` and `REDIS_URL` (pointing at `gymsys_test` locally).
+
+### Deployment / Configuration Notes
+- New env vars (see `.env.example`): `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `POSTGRES_PORT`, `REDIS_PASSWORD`, `REDIS_PORT`, `DATABASE_URL`, `REDIS_URL`. Next.js also loads `.env`; none of these are `NEXT_PUBLIC_`, so they stay server-side.
+- **Difference from CI:** CI's Redis has no password (`redis://localhost:6379`), while local Redis does (`redis://:<password>@localhost:6379`). App code must take the full `REDIS_URL` rather than assuming either form.
+- Quality gates: `pnpm verify` passed (lint, typecheck, 1 test). No app code changed.
+
+### Known Issues / Follow-up Tasks
+- This compose file is development-only. A production deployment needs secrets management, TLS, backups and resource limits.
+- `README.md` is still the create-next-app default. Add a "Local setup" section (copy `.env`, `docker compose up -d --wait`, `pnpm dev`).
+- Consider an app service, or a `pnpm db:up` script, once there is a migration command to run after start-up.
+
 ## 2026-12-10: Typecheck script and Vitest setup (`feat/engineering-standards`)
 
 **Status:** Complete
