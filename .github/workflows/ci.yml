@@ -1,0 +1,74 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Lint, typecheck and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: gymsys
+          POSTGRES_PASSWORD: gymsys
+          POSTGRES_DB: gymsys_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U gymsys -d gymsys_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+      redis:
+        image: redis:8-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      # Throwaway credentials for the ephemeral CI service containers only.
+      # Real secrets belong in GitHub Actions secrets, never in this file.
+      DATABASE_URL: postgres://gymsys:gymsys@localhost:5432/gymsys_test
+      REDIS_URL: redis://localhost:6379
+      NODE_ENV: test
+      NEXT_TELEMETRY_DISABLED: "1"
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v7
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          version: 12
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # `pnpm typecheck` runs `next typegen` first: .next/ and next-env.d.ts
+      # are gitignored, so route types must be generated on a clean checkout.
+      - name: Verify (lint, typecheck, test)
+        run: pnpm verify
