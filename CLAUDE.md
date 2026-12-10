@@ -27,7 +27,9 @@ pnpm test
 - Never add `@ts-ignore`, `@ts-expect-error`, `as any`, or `eslint-disable` to get green; fix the cause. A suppression that is truly needed carries a comment explaining why.
 - Never skip, delete, `.only` or weaken a failing test to claim completion.
 - If a gate script is missing or cannot run, say so plainly and report the gate as not run, never as passed.
-- `pnpm verify` runs all three. Tests use Vitest: `*.test.ts` runs in Node (logic, services, schemas); `*.test.tsx` runs in jsdom (components). Vitest cannot render `async` Server Components; cover those with E2E tests.
+- `pnpm verify` runs all three. Vitest projects: `unit` (`*.test.ts`, Node), `dom` (`*.test.tsx`, jsdom), `integration` (`tests/integration/`, real Postgres + Redis; needs `docker compose up -d --wait`). Vitest cannot render `async` Server Components; cover those with E2E tests.
+- Schema changes go through `pnpm db:generate`; commit the reviewed SQL in `drizzle/`. Never edit an applied migration.
+- Reuse the existing auth layer: `requireAuth()` / `requireAuthFromRequest()` (`lib/auth/guards.ts`), `authorize()` (`lib/authorization/policy.ts`), and scope queries in `services/`.
 
 ## Architecture
 

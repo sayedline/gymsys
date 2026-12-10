@@ -46,7 +46,10 @@ jobs:
       # Throwaway credentials for the ephemeral CI service containers only.
       # Real secrets belong in GitHub Actions secrets, never in this file.
       DATABASE_URL: postgres://gymsys:gymsys@localhost:5432/gymsys_test
-      REDIS_URL: redis://localhost:6379
+      REDIS_URL: redis://localhost:6379/0
+      # Used by the integration tests, which truncate and flush these targets.
+      TEST_DATABASE_URL: postgres://gymsys:gymsys@localhost:5432/gymsys_test
+      TEST_REDIS_URL: redis://localhost:6379/1
       NODE_ENV: test
       NEXT_TELEMETRY_DISABLED: "1"
 
@@ -72,3 +75,14 @@ jobs:
       # are gitignored, so route types must be generated on a clean checkout.
       - name: Verify (lint, typecheck, test)
         run: pnpm verify
+
+      # Fails when db/schema changed without a committed migration.
+      - name: Check migrations are in sync with the schema
+        run: |
+          pnpm db:check
+          pnpm db:generate
+          if [ -n "$(git status --porcelain -- drizzle)" ]; then
+            echo "::error::db/schema changed without a migration. Run 'pnpm db:generate' and commit drizzle/."
+            git status --porcelain -- drizzle
+            exit 1
+          fi
